@@ -27425,10 +27425,10 @@ index 1ac2845e..e8a4c4ca 100644
  #endif
 diff --git a/libs/video/rsx_ui.cpp b/libs/video/rsx_ui.cpp
 new file mode 100644
-index 00000000..6691de8a
+index 00000000..abafcd25
 --- /dev/null
 +++ b/libs/video/rsx_ui.cpp
-@@ -0,0 +1,837 @@
+@@ -0,0 +1,844 @@
 +/*
 + * ps3recomp - a user interface over the game's window (Dear ImGui, Vulkan).
 + * See rsx_ui.h for the threads, rsx_ui_vk.h for the backend's side.
@@ -27514,7 +27514,7 @@ index 00000000..6691de8a
 +
 +    std::chrono::steady_clock::time_point last{};
 +    double dt = 0.0;
-+    double hold = 0.0;                /* Select+Start held, seconds */
++    double hold = 0.0;                /* nonzero while Select and Start are both down */
 +    bool guide_down = false;          /* the home button, last frame */
 +    ImFont* title_font = nullptr;
 +    ImFont* head_font = nullptr;    /* the title face at menu-item size */
@@ -27914,12 +27914,15 @@ index 00000000..6691de8a
 + * Tab, or one letter) are pushed into SDL's queue as a press and a release
 + * each, one key a frame, as if typed into the focused window; the file is
 + * emptied once read. For a compositor that will not take synthetic X input. */
-+static SDL_Joystick* s_vpad; static int s_vpad_btn = -1, s_vpad_frames;
++static SDL_Joystick* s_vpad; static int s_vpad_btn = -1, s_vpad_btn2 = -1, s_vpad_frames;
 +static void ui_script_keys(void)
 +{
 +    /* A scripted pad press lasts four frames; the next token waits two more. */
 +    if (s_vpad_frames > -2) {
-+        if (s_vpad_frames == 0 && s_vpad && s_vpad_btn >= 0) SDL_JoystickSetVirtualButton(s_vpad, s_vpad_btn, 0);
++        if (s_vpad_frames == 0 && s_vpad && s_vpad_btn >= 0) {
++            SDL_JoystickSetVirtualButton(s_vpad, s_vpad_btn, 0);
++            if (s_vpad_btn2 >= 0) { SDL_JoystickSetVirtualButton(s_vpad, s_vpad_btn2, 0); s_vpad_btn2 = -1; }
++        }
 +        if (s_vpad_btn >= 0) { if (--s_vpad_frames > -2) return; s_vpad_btn = -1; }
 +    }
 +    static const char* path = (const char*)-1;
@@ -27958,6 +27961,12 @@ index 00000000..6691de8a
 +            const int idx = SDL_JoystickAttachVirtualEx(&d);
 +            if (idx >= 0) s_vpad = SDL_JoystickOpen(idx);
 +            fprintf(stderr, "[ui] scripted pad %s\n", s_vpad ? "attached" : SDL_GetError());
++        }
++        if (s_vpad && !strcmp(name + 4, "Back+Start")) {      /* the pair, together */
++            SDL_JoystickSetVirtualButton(s_vpad, SDL_CONTROLLER_BUTTON_BACK, 1);
++            SDL_JoystickSetVirtualButton(s_vpad, SDL_CONTROLLER_BUTTON_START, 1);
++            s_vpad_btn = SDL_CONTROLLER_BUTTON_BACK; s_vpad_btn2 = SDL_CONTROLLER_BUTTON_START; s_vpad_frames = 4;
++            fprintf(stderr, "[ui] scripted pad Back+Start\n");
 +        }
 +        for (auto& m : pm)
 +            if (s_vpad && !strcmp(m.n, name + 4)) {
@@ -28014,7 +28023,7 @@ index 00000000..6691de8a
 +    if (!U.ok || !U.imgui_vk) return;
 +
 +    /* The controller's home button (Guide, PS, Xbox) opens or closes the
-+     * menu; so does Select+Start held half a second, for pads without one or
++     * menu; so do Select and Start pressed together, for pads without one or
 +     * where the desktop keeps the button for itself. Any controller. */
 +    /* Under SDL's joystick lock: cellPad opens and polls the same pads from
 +     * the game's threads, and the device list behind SDL_NumJoysticks is
@@ -28033,11 +28042,9 @@ index 00000000..6691de8a
 +      SDL_UnlockJoysticks();
 +      if (guide && !U.guide_down) rsx_ui_set_menu_open(!U.menu);
 +      U.guide_down = guide;
-+      if (both) {
-+          const double before = U.hold;
-+          U.hold += U.dt;
-+          if (before < 0.5 && U.hold >= 0.5) rsx_ui_set_menu_open(!U.menu);
-+      } else U.hold = 0.0; }
++      /* Both down, once per press of the pair: no holding. */
++      if (both && U.hold == 0.0) rsx_ui_set_menu_open(!U.menu);
++      U.hold = both ? 1.0 : 0.0; }
 +
 +    if (!U.draw || !shown()) { free_snap(); return; }
 +    if (U.clear_input.exchange(false)) {

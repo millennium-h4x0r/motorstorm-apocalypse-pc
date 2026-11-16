@@ -181,9 +181,11 @@ Connect the controller before starting. Each run's log goes to
 
 ## Settings and keys
 
-The start screen has **Play**, **Settings**, **Saves**, **More** and **Quit**;
-the in-game menu (**F1**, or Select+Start held on a controller) has the same
-pages as tabs:
+The start screen has **Play**, **Settings**, **Saves**, **More** and **Quit**.
+In the game, the controller's home button (or Select+Start together, or
+**F1**) opens a short menu over the game: **Resume**, **Settings** (display
+and picture, performance, controller) and **Quit game**. Everything works
+from a controller.
 
 - **Settings**: display mode, window size, picture shape, VSync, resolution
   (720p to 5120×2880), scaling filter, sharpening, brightness, gamma,
@@ -219,7 +221,7 @@ also be edited by hand (a variable set in the environment wins over it):
 
 | Key | |
 |---|---|
-| F1, or the controller's home (PS / Guide) button | port menu; Select+Start held also opens it. "Quit the game" is at its bottom left |
+| The controller's home (PS / Guide) button, Select+Start together, or F1 | in-game menu: Resume, Settings, Quit game (Home, Up, Cross, Cross quits) |
 | D-pad or stick, Cross, Circle, L1 / R1 | in the menus: move, select, back, previous / next tab (keyboard: arrows, Enter, Esc, PgUp / PgDn) |
 | F10 | performance HUD: detailed / compact / off |
 | F11 or Alt+Enter | full screen and back |

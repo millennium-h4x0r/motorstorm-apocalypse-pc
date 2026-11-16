@@ -2908,3 +2908,18 @@ Xvfb, and the in-game menu in a real window (Guide opens and closes, L1/R1,
 D-pad down to Quit, the question, Circle cancels then closes). The first
 `pad:` token only creates the pad: SDL has not opened it yet, so that press
 is lost.
+
+### The in-game menu as a short list (2026-11-16)
+
+The in-game menu was the start screen's eight tabs in a window, with Quit a
+button at the bottom: ten presses away on a pad. It is now a list down the
+left over the game (ui.cpp draw_pause), after the home menu of a PS3
+emulator build the player uses: RESUME, SETTINGS, QUIT GAME, wrapping (Up
+from RESUME is QUIT GAME). QUIT GAME asks once with QUIT under the cursor:
+Home, Up, Cross, Cross. SETTINGS in game is three tabs (Display & picture,
+Performance, Controller); language, saves, the game's folder, mods and help
+are the start screen's (they need a restart, or the game not running).
+Select and Start pressed together open and close the menu at once (it was a
+half-second hold), beside the home button and F1. Driven with the scripted
+pad in a real window: list, wrap, the question, settings and back,
+Back+Start closing and opening, and Up, Cross, Cross ending the process.

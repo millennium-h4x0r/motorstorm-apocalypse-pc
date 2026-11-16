@@ -414,7 +414,7 @@ void page_controller(port_settings& s)
     if (!shown)
         ImGui::Text("No controller found. Plug one in at any time: the game picks it up; up to four play split screen.");
     ImGui::Separator();
-    hint("In the game: F1, the controller's home button, or Select and Start held for half a second, opens this menu. "
+    hint("In the game: the controller's home button, Select and Start together, or F1 opens the menu. "
          "D-pad or stick moves, Cross chooses, Circle goes back, L1 and R1 change the tab. On a slider, Cross "
          "takes hold of it, left and right move it, Circle lets go.");
     ImGui::Separator();
@@ -616,7 +616,7 @@ void page_help(port_settings&)
     ImGui::SeparatorText("Keys");
     if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_SizingFixedFit)) {
         static const char* const k[][2] = {
-            { "F1", "This menu (on a controller: the home button, or Select and Start held for half a second)" },
+            { "F1", "The in-game menu (on a controller: the home button, or Select and Start together)" },
             { "F10", "Performance HUD: detailed, compact, off" },
             { "F11", "Full screen on and off" },
             { "R2 / L2", "Throttle and brake, as on the PS3; the game's own options change the layout" },
@@ -683,9 +683,12 @@ std::string restart_note(const port_settings& s)
     return n;
 }
 
-/* The in-game menu (F1): every page as a tab. The game shows through around
- * it, and only lightly dimmed, so brightness and sharpening can be judged. */
-void draw_menu()
+/* The in-game menu's Settings: what can be changed while the game runs, as
+ * tabs in a window over the game. The game shows through around it, and only
+ * lightly dimmed, so brightness and sharpening can be judged. Language, saves,
+ * the game's folder and mods are the start screen's: they need a restart or
+ * the game not running. Returns true when the player goes back. */
+bool draw_ingame_settings()
 {
     port_settings& s = *port_settings_get();
     ImGuiIO& io = ImGui::GetIO();
@@ -693,71 +696,44 @@ void draw_menu()
     const float fs = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                             ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(fs * 66.0f < io.DisplaySize.x * 0.94f ? fs * 66.0f : io.DisplaySize.x * 0.94f,
-                                    fs * 40.0f < io.DisplaySize.y * 0.92f ? fs * 40.0f : io.DisplaySize.y * 0.92f),
+    ImGui::SetNextWindowSize(ImVec2(fs * 56.0f < io.DisplaySize.x * 0.94f ? fs * 56.0f : io.DisplaySize.x * 0.94f,
+                                    fs * 38.0f < io.DisplaySize.y * 0.92f ? fs * 38.0f : io.DisplaySize.y * 0.92f),
                              ImGuiCond_Always);
-    ImGui::Begin("MotorStorm Apocalypse", nullptr,
+    ImGui::Begin("Settings", nullptr,
                  ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-                 ImGuiWindowFlags_NoScrollWithMouse);
-    /* The footer: a line and a row of buttons, on the window's bottom edge. */
+                 ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoTitleBar);
+    /* The footer: a line and a row, on the window's bottom edge. */
     const ImGuiStyle& gst = ImGui::GetStyle();
     const float foot = ImGui::GetFrameHeight() + gst.ItemSpacing.y + 1.0f;
     const float keep = foot + gst.ItemSpacing.y;
     if (tabs_begin("pages")) {
-        settings_tabs(s, keep);
-        tab("Saves", keep, [&] { pui::page_saves(s); });
-        more_tabs(s, keep);
+        tab("Display & picture", keep, [&] { pui::page_image(s); });
+        tab("Performance", keep, [&] { page_performance(s); });
+        tab("Controller", keep, [&] { page_controller(s); });
         tabs_end();
     }
-    /* Circle with nothing open to back out of: the menu closes. */
-    if (!pui::saves_popup_open() && back_pressed() && !ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-        rsx_ui_set_menu_open(0);
+    bool back = back_pressed();
     const std::string note = restart_note(s);
     ImGui::SetCursorPosY(ImGui::GetWindowHeight() - gst.WindowPadding.y - foot);
     ImGui::Separator();
-    /* Quit, asked once more: the game saves by itself, at its own moments. */
-    if (ImGui::Button("Quit the game")) ImGui::OpenPopup("Quit the game?");
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
-                            ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal("Quit the game?", nullptr, ImGuiWindowFlags_AlwaysAutoResize |
-                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted("Quit MotorStorm Apocalypse?");
-        hint("Progress since the game last autosaved is lost.");
-        if (ImGui::Button("Quit", ImVec2(fs * 8.0f, 0))) { port_log_drain(); _Exit(0); }
-        ImGui::SameLine();
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-        if (ImGui::Button("Cancel", ImVec2(fs * 8.0f, 0)) ||
-            ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
+    if (ImGui::Button("Back")) back = true;
     ImGui::SameLine();
-    { static const Legend lg[] = { { G_DPAD, "Arrows", "Move" }, { G_CROSS, "Enter", "Select" },
-                                   { G_L1, "PgUp", "Tab" }, { G_R1, "PgDn", "Tab" },
-                                   { G_CIRCLE, nullptr, "Close" }, { G_PS, "F1", "Close" } };
-      const int n = (int)(sizeof lg / sizeof *lg);
-      const float w = legend_row(nullptr, ImVec2(0, 0), lg, n, false);
-      const float room = ImGui::GetWindowWidth() - ImGui::GetCursorPosX() - ImGui::CalcTextSize("Close  (F1)").x - fs * 4.0f;
-      if (note.empty() && w < room) {
-          ImVec2 p = ImGui::GetCursorScreenPos();
-          p.x += fs * 0.8f; p.y += gst.FramePadding.y;
-          legend_row(ImGui::GetWindowDrawList(), p, lg, n, true);
-      } }
     if (!note.empty()) {
         ImGui::AlignTextToFramePadding();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
-        ImGui::Text("Restart the game to apply: %s.", note.c_str());
+        ImGui::Text("Applies the next time the game starts: %s.", note.c_str());
         ImGui::PopStyleColor();
-        ImGui::SameLine();
+    } else {
+        static const Legend lg[] = { { G_DPAD, "Arrows", "Move" }, { G_CROSS, "Enter", "Select" },
+                                     { G_L1, "PgUp", "Tab" }, { G_R1, "PgDn", "Tab" },
+                                     { G_CIRCLE, "Esc", "Back" }, { G_PS, "F1", "Close" } };
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        p.x += fs * 0.8f; p.y += gst.FramePadding.y;
+        legend_row(ImGui::GetWindowDrawList(), p, lg, (int)(sizeof lg / sizeof *lg), true);
     }
-    /* Right-aligned by its own width: a fixed 7.5 em left the button half
-     * outside the window at 720p. */
-    { const ImGuiStyle& st = ImGui::GetStyle();
-      ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::CalcTextSize("Close  (F1)").x -
-                           st.FramePadding.x * 2.0f - st.WindowPadding.x); }
-    if (ImGui::Button("Close  (F1)")) rsx_ui_set_menu_open(0);
     ImGui::End();
+    return back;
 }
 
 /* ---- performance HUD (F10: detailed, compact, off) ------------------------
@@ -1033,6 +1009,78 @@ void go_page(MenuPage p)
     if (last_input_not_mouse()) g_nav_show = 10;     /* a few frames: the focus lands after the page is up */
 }
 
+/* ---- the in-game menu -------------------------------------------------------
+ * Home (or Select+Start, or F1) over the running game: three big lines down
+ * the left, as a console's own menu -- RESUME, SETTINGS, QUIT GAME -- moved
+ * through with the D-pad (it wraps: Up from RESUME is QUIT GAME) and chosen
+ * with Cross. Quitting asks once, with QUIT already under the cursor: Home,
+ * Up, Cross, Cross and the game is closed. */
+enum Pause { PAUSE_LIST, PAUSE_SETTINGS, PAUSE_QUIT };
+Pause g_pause = PAUSE_LIST;
+
+void pause_go(Pause p)
+{
+    g_pause = p; g_page_focus = true;
+    g_tabs.focus = p == PAUSE_SETTINGS;
+    if (g_tabs.focus) g_page_focus = false;
+    g_nav_show = 10;
+}
+
+void draw_pause()
+{
+    if (g_pause == PAUSE_SETTINGS) {
+        if (draw_ingame_settings()) pause_go(PAUSE_LIST);
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 d = io.DisplaySize;
+    const float fs = ImGui::GetFontSize();
+    ImDrawList* bg = ImGui::GetBackgroundDrawList();
+    /* The game stays in view on the right; the left darkens under the list. */
+    const ImU32 dark = IM_COL32(0, 0, 0, 235), clear = IM_COL32(0, 0, 0, 0);
+    bg->AddRectFilled(ImVec2(0, 0), d, IM_COL32(0, 0, 0, 70));
+    bg->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(d.x * 0.55f, d.y), dark, clear, clear, dark);
+
+    const ImVec2 tp(d.x * 0.07f, d.y * 0.16f);
+    ImFont* hf = (ImFont*)rsx_ui_heading_font();
+    const float th = fs * 1.75f;
+    const bool quit = g_pause == PAUSE_QUIT;
+    bg->AddText(hf, th, tp, IM_COL32(255, 255, 255, 255), quit ? "Quit the game?" : "MotorStorm Apocalypse");
+    bg->AddRectFilled(ImVec2(tp.x + 2, tp.y + th * 1.18f), ImVec2(tp.x + 2 + fs * 4.0f, tp.y + th * 1.18f + 4), k_accent);
+    if (quit)
+        bg->AddText(ImVec2(tp.x + 2, tp.y + th * 1.18f + fs * 0.9f), IM_COL32(200, 205, 214, 220),
+                    "Progress since the game last autosaved is lost.");
+
+    const float top = tp.y + th * 1.18f + fs * (quit ? 3.2f : 2.0f);
+    ImGui::SetNextWindowPos(ImVec2(tp.x - fs * 0.9f, top), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(fs * 30.0f < d.x * 0.6f ? fs * 30.0f : d.x * 0.6f, d.y - top - fs * 3.2f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_NavHighlight, ImVec4(0, 0, 0, 0));
+    ImGui::Begin("##pause", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (!quit) {
+        if (menu_item("##resume", "RESUME", "Back to the game")) rsx_ui_set_menu_open(0);
+        if (menu_item("##settings", "SETTINGS", "Display, picture, performance, controller")) pause_go(PAUSE_SETTINGS);
+        if (menu_item("##quit", "QUIT GAME", "Close MotorStorm Apocalypse")) pause_go(PAUSE_QUIT);
+        if (back_pressed()) rsx_ui_set_menu_open(0);
+    } else {
+        if (menu_item("##yes", "QUIT", nullptr)) { port_log_drain(); _Exit(0); }
+        if (menu_item("##no", "CANCEL", nullptr) || back_pressed()) pause_go(PAUSE_LIST);
+    }
+    /* Up from the first line is the last, and the other way. */
+    ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_LoopY);
+    ImGui::End();
+    ImGui::PopStyleColor(4);
+
+    static const Legend lg[] = { { G_DPAD, "Arrows", "Move" }, { G_CROSS, "Enter", "Select" },
+                                 { G_CIRCLE, "Esc", "Back" }, { G_PS, "F1", "Close" } };
+    legend_row(bg, ImVec2(tp.x, d.y - fs * 2.2f), lg, 4, true);
+}
+
 void draw_start()
 {
     port_settings& s = *port_settings_get();
@@ -1103,6 +1151,7 @@ void draw_start()
             _Exit(0);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) go = true;     /* Start plays */
+        ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_LoopY);
         break; }
     case MENU_OPTIONS: {
         if (tabs_begin("pages")) {
@@ -1190,9 +1239,9 @@ void draw(void*)
     if (port_settings_get()->fps_counter) draw_fps();
     { static bool was_open = false;
       const bool open = rsx_ui_menu_open() != 0;
-      if (open && !was_open) { g_tabs.focus = true; g_busy_now = g_busy_prev = false; }
+      if (open && !was_open) { pause_go(PAUSE_LIST); g_busy_now = g_busy_prev = false; }
       was_open = open;
-      if (open) draw_menu(); }
+      if (open) draw_pause(); }
     busy_track();
 }
 
