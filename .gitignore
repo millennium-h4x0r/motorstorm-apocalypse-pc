@@ -19,6 +19,7 @@
 !/work/tools/
 !/work/tests/
 !/work/patches/
+!/work/setup/
 
 /work/port/*
 !/work/port/CMakeLists.txt

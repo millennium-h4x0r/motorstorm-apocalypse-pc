@@ -39,6 +39,7 @@ libsdl2-dev libvulkan-dev glslang-dev glslang-tools libpng-dev libfreetype-dev \
 zlib1g-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev"
 NEED_CMDS="git cmake ninja clang++ c++ pkg-config glslangValidator sha256sum"
 NEED_PC="sdl2 vulkan libpng freetype2 zlib libavcodec libavformat libavutil libswresample"
+THEME=apocalypse                    # the set-up window's colours, as the game's menu
 # ------------------------------------------------------------------------------
 
 PKG="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -102,8 +103,27 @@ if [ -z "${FORCE_SETUP:-}" ] && ready "$DIR"; then
     exec "$DIR/$PLAY_REL" "$@"
 fi
 
-# The set-up talks to the player and runs for a long time: give it a terminal
-# window when started from a launcher or a file manager.
+# The set-up window (bin/, made from work/setup/setup.cpp: the game's menu
+# look, no game code): it asks for what the build needs, checks it, then runs
+# this script unattended and shows the build. 10 = built, start the game;
+# 3 = no window could be opened, the terminal set-up below takes over.
+GUI="$PKG/bin/$SLUG-setup"
+if [ -z "$YES" ] && [ -z "${NO_GUI:-}" ] && ! in_place && [ -x "$GUI" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    prev=""; [ -n "$DIR" ] && [ -d "$DIR/disc/PS3_GAME" ] && prev="$DIR"
+    export GAME_NAME SLUG TITLE_ID REGION EBOOT_SHA PSARC NEED_GB APT_PKGS NEED_CMDS NEED_PC VERSION
+    SETUP_SCRIPT="$SELF" SETUP_FONTS="$PKG/work/port/assets/fonts" SETUP_THEME="$THEME" SETUP_PREV_DIR="$prev" \
+        "$GUI"
+    rc=$?
+    case "$rc" in
+        10) DIR="$(install_dir)"; ready "$DIR" && exec "$DIR/$PLAY_REL" "$@"
+            echo "the set-up ended, but $DIR has no build" >&2; exit 1 ;;
+        3|126|127) echo "no set-up window could be opened (exit $rc): the set-up runs in a terminal" >&2 ;;
+        *) exit "$rc" ;;
+    esac
+fi
+
+# The terminal set-up: it talks to the player and runs for a long time, so it
+# gets a terminal window when started from a launcher or a file manager.
 if [ ! -t 0 ] && [ -z "$YES" ] && [ -z "${SETUP_IN_TERMINAL:-}" ]; then
     export SETUP_IN_TERMINAL=1
     args=("$SELF" --setup "$@")
@@ -267,6 +287,7 @@ until find_fw; do
     warn "The PS3 firmware is not installed. The game needs its system files."
     say "Install RPCS3 (rpcs3.net), then File > Install Firmware and pick PS3UPDAT.PUP"
     say "(the official PS3 system software from playstation.com)."
+    [ -n "${FIRMWARE_SKIP:-}" ] && { warn "Going on without the firmware."; break; }
     [ -n "$YES" ] && die "No PS3 firmware found (set PS3_DEV_FLASH to a dev_flash folder)."
     read -r -p "Press Enter to look again, or type skip to go on without it: " a || die "Stopped."
     [ "$a" = skip ] && { warn "Going on without the firmware."; break; }
