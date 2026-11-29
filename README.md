@@ -83,6 +83,27 @@ GCC 13 and clang 18 are what the port is built with; the lifted PPU code is
 compiled with clang (`clang++` must be on `PATH`), the rest with the system
 compiler. FFmpeg is loaded at run time for the intro videos.
 
+## Installing from the release download (Quiver)
+
+The [release](https://github.com/millennium-h4x0r/motorstorm-apocalypse-pc/releases/latest)
+download, `motorstorm-apocalypse-pc-linux-x86_64.tar.gz`, is what
+[Quiver](https://quiverlauncher.com) installs. It holds no game code: it is
+this repository plus `motorstorm-apocalypse.sh`, which on the first start
+opens a terminal window and walks through the steps below by itself:
+
+1. asks for an install folder (the build, saves and settings live there, so
+   an update of the download keeps them);
+2. checks the packages listed above and offers to `apt install` the missing ones;
+3. asks for your dump (the folder holding `PS3_GAME`) and your decrypted
+   `EBOOT.elf`, and checks its hash;
+4. checks for the firmware installed in RPCS3;
+5. runs `scripts/setup.sh`, `scripts/lift.sh` and `scripts/build.sh` in the
+   install folder (about 45 minutes; the log is `work/runs/install-*.log`).
+
+Later starts go straight to the game. A new download is copied over the
+install and built again. `motorstorm-apocalypse.sh --setup` runs the set-up
+again, `--where` prints the install folder.
+
 ## Installing
 
 ### 1. Get the code
