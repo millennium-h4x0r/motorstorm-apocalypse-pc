@@ -100,7 +100,7 @@ controller, the keyboard or the mouse (`bin/`, built from
    `EBOOT.elf`, and checks its hash;
 4. checks for the firmware installed in RPCS3;
 5. runs `scripts/setup.sh`, `scripts/lift.sh` and `scripts/build.sh` in the
-   install folder (about 45 minutes; the log is `work/runs/install-*.log`).
+   install folder (about 25 minutes on a fast 16-core PC; the log is `work/runs/install-*.log`).
 
 Without a desktop (or with `NO_GUI=1`) the same steps run in a terminal.
 Later starts go straight to the game. A new download is copied over the
@@ -179,7 +179,7 @@ scripts/lift.sh     # translates the PPU and SPU code of YOUR EBOOT.elf (checks 
 scripts/build.sh    # compiles into work/port/build-vk
 ```
 
-`lift.sh` takes about 12 minutes. `build.sh` runs up to 8 jobs in parallel
+`lift.sh` takes about 4 minutes (the PPU lift runs on up to 16 processes, `PORT_LIFT_JOBS` to change it). `build.sh` runs up to 8 jobs in parallel
 (fewer on a machine with fewer CPU threads or less free memory: about 3 GB a
 job), inside a memory cap of 85% of the free memory. With 4 jobs a fresh
 build took about 35 minutes on a Ryzen 9 5950X; with more cores and memory,

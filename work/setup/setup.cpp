@@ -715,8 +715,8 @@ struct Stage { const char* name; const char* key; float weight; };
 const Stage k_stages[] = {
     { "Copying the port's files and linking your game", "== 1/5", 0.03f },
     { "Toolkit: ps3recomp, Dear ImGui, Python tools",   "-- toolkit", 0.07f },
-    { "Translating your executable",                     "-- translating", 0.22f },
-    { "Compiling",                                       "-- compiling", 0.68f },
+    { "Translating your executable",                     "-- translating", 0.14f },
+    { "Compiling",                                       "-- compiling", 0.76f },
 };
 int g_stage = -1; int g_ninja_n = 0, g_ninja_total = 0; double g_t0 = 0, g_stage_t0 = 0;
 std::string g_log; bool g_cancel_ask = false;
@@ -776,7 +776,7 @@ void page_build()
     const bool running = g_build && g_build->state == 1;
     const bool failed = g_build && g_build->state == 2 && g_build->code != 0;
     heading(failed ? "The build stopped" : "Building the game");
-    if (!failed) dim("This takes most of an hour the first time. Your computer stays usable meanwhile; "
+    if (!failed) dim("This takes half an hour or more the first time. Your computer stays usable meanwhile; "
                      "closing this window stops the build, and the next start carries on where it stopped.");
     ImGui::Dummy(ImVec2(0, 2));
     /* overall */
@@ -835,11 +835,17 @@ void page_build()
 }
 
 /* ---- welcome and done ------------------------------------------------------ */
-bool g_update = false;
+bool g_update = false;          /* built before, from an older download */
+bool g_resume = false;          /* a set-up that was started and did not finish */
 void page_welcome()
 {
     const float fs = ImGui::GetFontSize();
-    if (g_update) {
+    if (g_resume) {
+        heading("Carry on with the set-up");
+        std::string t = "The set-up of " + G.name + " in " + tilde(G.prev_dir) + " did not finish. It carries on where it "
+                        "stopped: your folder and game are filled in, and what was already built is kept.";
+        ImGui::TextWrapped("%s", t.c_str());
+    } else if (g_update) {
         heading("A new version");
         std::string t = "Version " + G.version + " of the port is here. It is built again in " + tilde(G.prev_dir) +
                         " from your game, as the first time; your saves and settings stay.";
@@ -854,10 +860,10 @@ void page_welcome()
         check_row(M_WAIT, "Its EBOOT.BIN decrypted to EBOOT.elf", "RPCS3 does this: Utilities > Decrypt PS3 Binaries");
         check_row(M_WAIT, "The PS3 firmware installed in RPCS3", "File > Install Firmware");
         char b[96]; snprintf(b, sizeof b, "About %d GB of free space and 16 GB of memory", G.need_gb);
-        check_row(M_WAIT, b, "the build takes most of an hour");
+        check_row(M_WAIT, b, "the build takes half an hour or more");
     }
     ImGui::Dummy(ImVec2(0, fs * 0.8f));
-    if (primary(g_update ? "UPDATE" : "START") || g_auto) go(P_FOLDER);
+    if (primary(g_resume ? "CARRY ON" : g_update ? "UPDATE" : "START") || g_auto) go(P_FOLDER);
     ImGui::SameLine();
     if (secondary("QUIT")) g_exit = 0;
 }
@@ -959,13 +965,16 @@ int main(int, char**)
     G.sha = env("EBOOT_SHA"); G.psarc = env("PSARC"); G.version = env("VERSION", "dev"); G.script = env("SETUP_SCRIPT");
     G.fonts = env("SETUP_FONTS"); G.theme = env("SETUP_THEME", "apocalypse"); G.apt = env("APT_PKGS"); G.cmds = env("NEED_CMDS");
     G.pcs = env("NEED_PC"); G.prev_dir = env("SETUP_PREV_DIR"); G.need_gb = atoi(env("NEED_GB", "25").c_str());
-    g_update = !G.prev_dir.empty() && is_dir(G.prev_dir + "/disc/PS3_GAME");
+    const bool had = !G.prev_dir.empty() && is_dir(G.prev_dir + "/disc/PS3_GAME");
+    g_update = had && is_file(G.prev_dir + "/.installed-version");
+    g_resume = had && !g_update;
     g_auto = !env("SETUP_AUTO").empty();
     theme_pick();
-    if (g_update) snprintf(g_dir, sizeof g_dir, "%s", tilde(G.prev_dir).c_str());
+    if (had) snprintf(g_dir, sizeof g_dir, "%s", tilde(G.prev_dir).c_str());
     else snprintf(g_dir, sizeof g_dir, "%s", is_dir(home() + "/Games") ? ("~/Games/" + G.slug).c_str() : ("~/.local/share/" + G.slug).c_str());
+    if (!env("INSTALL_DIR").empty()) snprintf(g_dir, sizeof g_dir, "%s", tilde(env("INSTALL_DIR")).c_str());   /* as the script */
     snprintf(g_dump_in, sizeof g_dump_in, "%s", env("GAME_DUMP").c_str());
-    if (g_update) { snprintf(g_dump_in, sizeof g_dump_in, "%s", tilde(G.prev_dir + "/disc").c_str()); }
+    if (had) { snprintf(g_dump_in, sizeof g_dump_in, "%s", tilde(G.prev_dir + "/disc").c_str()); }
 
     if (!env("WAYLAND_DISPLAY").empty()) SDL_SetHint(SDL_HINT_VIDEODRIVER, "wayland,x11");
     SDL_SetHint(SDL_HINT_APP_NAME, (G.name + " set-up").c_str());

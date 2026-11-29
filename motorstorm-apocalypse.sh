@@ -11,7 +11,7 @@
 #   3. asks for your dump and decrypted EBOOT.elf and checks them;
 #   4. checks for the PS3 firmware installed in RPCS3;
 #   5. runs scripts/setup.sh, scripts/lift.sh and scripts/build.sh there
-#      (about 45 minutes; the log is in <install>/work/runs/install-*.log).
+#      (about 25 minutes on a fast PC; the log is in <install>/work/runs/install-*.log).
 # Later starts go straight to the game. A new version of the download is
 # copied over the install and built again (saves and settings are kept).
 #
@@ -142,7 +142,7 @@ fi
 
 say "$GAME_NAME for Linux, version $VERSION"
 say "No game code comes with this download: the first start builds the port"
-say "from your own copy of the game ($REGION). It takes about 45 minutes."
+say "from your own copy of the game ($REGION). It takes about half an hour."
 
 # ---- 1. where ----------------------------------------------------------------
 head1 "1/5 Install folder"
@@ -308,10 +308,14 @@ if ! in_place && [ -n "$prev" ] && [ "$prev" != "$VERSION" ]; then rm -rf "$DIR/
 step "toolkit (ps3recomp, Dear ImGui, Python tools)" scripts/setup.sh \
     || { rm -rf "$DIR/ps3recomp"; step "toolkit, from a fresh clone" scripts/setup.sh; } \
     || die "The toolkit set-up failed (network?). The log: $LOG"
-if [ ! -d "$DIR/work/src/recomp" ] || { ! in_place && [ "$prev" != "$VERSION" ]; }; then
-    step "translating your executable (about 12 minutes)" scripts/lift.sh || die "Lifting failed. The log: $LOG"
+# work/.lifted: written once a translation finished (a stopped one leaves part
+# of work/src/recomp behind, which must not be built).
+if [ ! -d "$DIR/work/src/recomp" ] || { ! in_place && [ "$(cat "$DIR/work/.lifted" 2>/dev/null)" != "$VERSION" ]; }; then
+    rm -f "$DIR/work/.lifted"
+    step "translating your executable (a few minutes)" scripts/lift.sh || die "Lifting failed. The log: $LOG"
+    printf '%s\n' "$VERSION" > "$DIR/work/.lifted"
 fi
-step "compiling (about 35 minutes the first time)" scripts/build.sh || die "The build failed. The log: $LOG
+step "compiling (the longest part)" scripts/build.sh || die "The build failed. The log: $LOG
 Run the game again to carry on where it stopped (with JOBS=2 if it ran out of memory)."
 [ -x "$DIR/$BIN_REL" ] || die "The build ended without $BIN_REL. The log: $LOG"
 in_place || printf '%s\n' "$VERSION" > "$DIR/.installed-version"

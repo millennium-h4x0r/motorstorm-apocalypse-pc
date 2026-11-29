@@ -69020,7 +69020,7 @@ index a52e592a..7901e393 100644
  
  # ---------------------------------------------------------------------------
 diff --git a/tools/ppu_lifter.py b/tools/ppu_lifter.py
-index a657ba61..cf145ab6 100644
+index a657ba61..8c402136 100644
 --- a/tools/ppu_lifter.py
 +++ b/tools/ppu_lifter.py
 @@ -12,6 +12,7 @@ Usage:
@@ -70296,7 +70296,102 @@ index a657ba61..cf145ab6 100644
  
          # VMX integer multiply-accumulate
          # ---- halfword/word ops with big-endian lane semantics ----
-@@ -3992,6 +4949,8 @@ class PPULifter:
+@@ -3845,7 +4802,7 @@ class PPULifter:
+     # Mid-function entry point resolution
+     # ------------------------------------------------------------------ #
+ 
+-    def generate_mid_function_entries(self, all_insns: list[Instruction]) -> int:
++    def generate_mid_function_entries(self, all_insns: list[Instruction], lift_many=None) -> int:
+         """Generate tail-entry functions for branch targets that land inside
+         existing function bodies.
+ 
+@@ -3855,6 +4812,13 @@ class PPULifter:
+         containing the lifted code from address X to F's end.
+ 
+         Returns the number of tail-entry functions generated.
++
++        lift_many (--jobs): a function that lifts a list of (start, end)
++        spans on worker processes and returns their LiftedFunctions in order
++        (adding their call and branch targets here); it is handed a lift of
++        one span in this process for the spans a worker cannot take. A pass then collects its
++        spans first and lifts them together -- the same functions, in the same
++        order, as the one-at-a-time loop.
+         """
+         defined = {f.start_addr for f in self.functions}
+         # All addresses that are referenced as func_X but not yet defined
+@@ -3886,11 +4850,20 @@ class PPULifter:
+             hi = bisect.bisect_left(_base_addrs, b)
+             return _base[lo:hi]
+ 
++        def _lift_here(a: int, b: int):
++            """lift_function on this process's instruction stream, not added
++            to self.functions (lift_many's caller adds it, in order)."""
++            f = self.lift_function(_insn_slice(a, b), a, b)
++            self.functions.pop()
++            return f
++
+         # Build an interval map: sorted list of (start, end) for existing funcs
+         func_intervals = sorted((f.start_addr, f.end_addr) for f in self.functions)
+ 
+         count = 0
+         gap_targets: list[int] = []
++        batch = lift_many is not None and len(all_refs) >= 64
++        mid_spans: list[tuple[int, int]] = []
+         for target in sorted(all_refs):
+             # Binary search: find the function whose range contains target
+             container = None
+@@ -3927,6 +4900,9 @@ class PPULifter:
+             # short tail from any interior entry; bounding it keeps the common case
+             # exact and turns the pathological case into a harmless truncated stub.
+             fend = min(fend, target + _MAX_MID_TAIL)
++            if batch:
++                mid_spans.append((target, fend))
++                continue
+             tail_func = self.lift_function(_insn_slice(target, fend), target, fend)
+             # lift_function already appends to self.functions, so it's included
+             # in output. Update defined set so we don't re-generate.
+@@ -3947,22 +4923,40 @@ class PPULifter:
+         # (existing function start OR the next gap target, whichever is closer)
+         # so adjacent gap entries partition the gap instead of swallowing each
+         # other — the same model discover_jump_tables uses for case targets.
++        if batch and mid_spans:
++            # The tails above, lifted together; the gap boundaries below see
++            # them in self.functions exactly as after the serial loop.
++            for tail_func in lift_many(mid_spans, _lift_here):
++                self.functions.append(tail_func)
++                defined.add(tail_func.start_addr)
++                count += 1
++                self._register_continuation(tail_func)
+         if gap_targets:
+             import bisect
+             boundaries = sorted(
+                 {f.start_addr for f in self.functions} | set(gap_targets))
+             text_hi = max((f.end_addr for f in self.functions), default=0)
++            gap_spans: list[tuple[int, int]] = []
+             for target in gap_targets:
+                 idx = bisect.bisect_right(boundaries, target)
+                 bound = boundaries[idx] if idx < len(boundaries) else text_hi
+                 bound = min(bound, target + _MAX_MID_TAIL)   # cap span (see above)
+                 if bound <= target:
+                     continue
++                if batch:
++                    gap_spans.append((target, bound))
++                    continue
+                 gap_func = self.lift_function(_insn_slice(target, bound), target, bound)
+                 defined.add(target)
+                 count += 1
+                 # Same dangling-continuation registration as the mid-entry path.
+                 self._register_continuation(gap_func)
++            if batch and gap_spans:
++                for gap_func in lift_many(gap_spans, _lift_here):
++                    self.functions.append(gap_func)
++                    defined.add(gap_func.start_addr)
++                    count += 1
++                    self._register_continuation(gap_func)
+ 
+         return count
+ 
+@@ -3992,6 +4986,8 @@ class PPULifter:
          preamble = (HEADER_PREAMBLE.replace("function_table",
                                              self.prefix + "function_table")
                      if self.prefix else HEADER_PREAMBLE)
@@ -70305,7 +70400,7 @@ index a657ba61..cf145ab6 100644
          lines = [preamble]
          # Forward declarations
          for func in self.functions:
-@@ -4010,6 +4969,10 @@ class PPULifter:
+@@ -4010,6 +5006,10 @@ class PPULifter:
          self-contained)."""
          lines = [SOURCE_PREAMBLE.replace('#include "ppu_recomp.h"',
                   f'#include "{getattr(self, "header_name", "ppu_recomp.h")}"')]
@@ -70316,7 +70411,7 @@ index a657ba61..cf145ab6 100644
  
          # Emit helper macros
          lines.append("/* Rotate helpers */")
-@@ -4176,8 +5139,13 @@ class PPULifter:
+@@ -4176,8 +5176,13 @@ class PPULifter:
          for g in guards:
              lines += ["#ifdef __cplusplus", f'extern "C" int {g};', "#else",
                        f"extern int {g};", "#endif"]
@@ -70331,7 +70426,7 @@ index a657ba61..cf145ab6 100644
          for bline in _fuse_cr(func.body_lines):
              lines.append(f"    {bline}" if not bline.endswith(":") else bline)
  
-@@ -4213,6 +5181,11 @@ class PPULifter:
+@@ -4213,10 +5218,56 @@ class PPULifter:
                        f"0x{func.fallthrough_to:08X}; emitting halt", flush=True)
                  lines.append(f"        /* missing continuation 0x{func.fallthrough_to:08X}: halt */ return;")
  
@@ -70343,7 +70438,84 @@ index a657ba61..cf145ab6 100644
          lines.append("}")
          lines.append("")
          return lines
-@@ -4463,11 +5436,12 @@ def discover_jump_tables(all_insns, read_u32, toc, text_lo, text_hi, func_starts
+ 
++    def _write_chunks_parallel(self, out_dir, base, ext, max_lines, groups, preamble,
++                               func_by_addr, sorted_addrs, addr_index, jobs, written):
++        """write_source_files' chunk loop on `jobs` forked processes."""
++        import multiprocessing as mp
++        global _EMIT_STATE
++        _EMIT_STATE = (self, out_dir, base, ext, max_lines, groups, preamble,
++                       func_by_addr, sorted_addrs, addr_index)
++        n = sum(len(g) for g in groups)
++        print(f"  emitting {n} functions into {len(groups)} chunks on {jobs} processes", flush=True)
++        changed = 0
++        done = 0
++        results = {}
++        pool = mp.get_context("fork").Pool(processes=jobs)
++        try:
++            for k, path, new, nlines, stats, out in pool.imap_unordered(_emit_chunk, range(len(groups))):
++                results[k] = path
++                changed += new
++                done += 1
++                for key, v in stats.items():
++                    LOCAL_REGS_STATS[key] = LOCAL_REGS_STATS.get(key, 0) + v
++                if out:
++                    print(out, end="", flush=True)
++                print(f"  {'wrote' if new else 'unchanged'} {os.path.basename(path)} ({nlines} lines)"
++                      f"  [{done}/{len(groups)}]", flush=True)
++            pool.close()
++            pool.join()
++        except BaseException:
++            pool.terminate()
++            pool.join()
++            raise
++        finally:
++            _EMIT_STATE = None
++        written += [results[k] for k in sorted(results)]
++        path = os.path.join(out_dir, f"{base}_table{ext}")
++        new = self.write_if_changed(path, "\n".join(preamble + self._table_lines()))
++        changed += new
++        written.append(path)
++        print(f"  {'wrote' if new else 'unchanged'} {os.path.basename(path)}", flush=True)
++        print(f"  {changed} of {len(written)} source files changed", flush=True)
++        return written
++
+     def _table_lines(self) -> list[str]:
+         """The exported function table (typedef + extern declaration live in
+         the header). Emitted once, into the final chunk file."""
+@@ -4265,7 +5316,7 @@ class PPULifter:
+ 
+     def write_source_files(self, out_dir: str, base: str = "ppu_recomp",
+                            ext: str = ".cpp", max_lines: int = 600_000,
+-                           chunks: int = 0) -> list[str]:
++                           chunks: int = 0, jobs: int = 1) -> list[str]:
+         """Write the C source split across chunk files. MSVC refuses sources
+         past 16,777,215 lines (C4049/C1088), which a large game exceeds in a
+         single file; splitting also lets the build compile chunks in parallel
+@@ -4284,7 +5335,11 @@ class PPULifter:
+         N-th of the lifted bytes, plus `<base>_table<ext>` for the function
+         table. The ranges depend only on the function list, so a relift that
+         changes one function's body rewrites one file and leaves the others
+-        byte-identical (and, through write_if_changed, untouched)."""
++        byte-identical (and, through write_if_changed, untouched).
++
++        jobs > 1 with chunks > 0: the chunk files are made by that many
++        forked worker processes (each function's C depends only on the lifted
++        state, which they inherit), byte-identical to a serial run."""
+         emit_funcs = self._emit_functions()
+         func_by_addr = {f.start_addr: f for f in emit_funcs}
+         sorted_addrs = sorted(func_by_addr.keys())
+@@ -4320,6 +5375,9 @@ class PPULifter:
+             for func in by_addr:
+                 groups[min(chunks - 1, acc * chunks // total)].append(func)
+                 acc += size(func)
++            if jobs > 1 and hasattr(os, "fork"):
++                return self._write_chunks_parallel(out_dir, base, ext, max_lines, groups, preamble,
++                                                   func_by_addr, sorted_addrs, addr_index, jobs, written)
+             done = 0
+             for k, group in enumerate(groups):
+                 cur: list[str] = []
+@@ -4463,11 +5521,12 @@ def discover_jump_tables(all_insns, read_u32, toc, text_lo, text_hi, func_starts
                  return _k + 1
          return 0
      def _live(lo, i):
@@ -70361,7 +70533,7 @@ index a657ba61..cf145ab6 100644
          seg = all_insns[lo:i]
          targets = set()
          for x in seg:
-@@ -4512,9 +5486,42 @@ def discover_jump_tables(all_insns, read_u32, toc, text_lo, text_hi, func_starts
+@@ -4512,9 +5571,42 @@ def discover_jump_tables(all_insns, read_u32, toc, text_lo, text_hi, func_starts
                  k2 = _bisect.bisect_left(func_starts, t)
                  return k2 < len(func_starts) and func_starts[k2] == t
              return False
@@ -70405,7 +70577,65 @@ index a657ba61..cf145ab6 100644
                  # back to the block's first insn: a branch target, or the insn
                  # right after another branch (fallthrough entry)
                  while k > 0 and seg[k].addr not in targets and not _ends_block(seg[k - 1]):
-@@ -5064,7 +6071,40 @@ def main() -> None:
+@@ -4903,6 +5995,32 @@ def discover_jump_tables(all_insns, read_u32, toc, text_lo, text_hi, func_starts
+ _WORKER_STATE: dict = {}
+ 
+ 
++# write_source_files' parallel chunks: the state a forked worker inherits.
++_EMIT_STATE = None
++
++
++def _emit_chunk(k):
++    """One chunk file, in a forked worker: its path, whether it changed, its
++    line count, the local-regs counts it added, what it printed."""
++    import io
++    import contextlib
++    (lifter, out_dir, base, ext, max_lines, groups, preamble,
++     func_by_addr, sorted_addrs, addr_index) = _EMIT_STATE
++    before = dict(LOCAL_REGS_STATS)
++    buf = io.StringIO()
++    with contextlib.redirect_stdout(buf):
++        cur: list[str] = []
++        for func in groups[k]:
++            cur += lifter._function_def_lines(func, func_by_addr, sorted_addrs, addr_index)
++        if len(preamble) + len(cur) > max_lines:
++            print(f"  WARNING: chunk {k} has {len(preamble) + len(cur)} lines "
++                  f"(> {max_lines}); raise --chunks for MSVC", flush=True)
++    path = os.path.join(out_dir, f"{base}_{k:03d}{ext}")
++    new = lifter.write_if_changed(path, "\n".join(preamble + cur))
++    stats = {key: v - before.get(key, 0) for key, v in LOCAL_REGS_STATS.items() if v != before.get(key, 0)}
++    return k, path, new, len(preamble) + len(cur), stats, buf.getvalue()
++
++
+ def _worker_init(segs, big_endian, name_map, prefix, hle_stub_nids=None,
+                  function_entries=None, code_lo=0, code_hi=None, jump_tables=None,
+                  toc_base=0, insn_patches=None):
+@@ -4951,6 +6069,24 @@ def _worker_lift(task):
+     return idx0, results, lifter.call_targets, lifter.branch_targets
+ 
+ 
++def _lift_many_on(pool, lifter, spans, jobs):
++    """Lift `spans` [(start, end)] on the worker pool; their LiftedFunctions
++    in the order given, their call and branch targets added to `lifter`."""
++    chunk = max(8, len(spans) // (jobs * 8))
++    tasks = [(i, spans[i:i + chunk]) for i in range(0, len(spans), chunk)]
++    by_idx = {}
++    for idx0, results, ct, bt in pool.imap_unordered(_worker_lift, tasks):
++        by_idx[idx0] = results
++        lifter.call_targets |= ct
++        lifter.branch_targets |= bt
++    out = []
++    for idx0 in sorted(by_idx):
++        for name, s, e, body, calls, ft in by_idx[idx0]:
++            out.append(LiftedFunction(name=name, start_addr=s, end_addr=e,
++                                      body_lines=body, calls=calls, fallthrough_to=ft))
++    return out
++
++
+ def _parallel_lift(lifter, func_bounds, segs, big_endian, jobs):
+     import multiprocessing as mp
+ 
+@@ -5064,7 +6200,40 @@ def main() -> None:
                               "is emitted as `if (guard) {new} else {orig}`, guard "
                               "being an int the port defines. The input must hold "
                               "`orig` at `addr` or the lift stops.")
@@ -70446,7 +70676,7 @@ index a657ba61..cf145ab6 100644
  
      # Load firmware-import stubs (addr -> NID) up front; applied to func_bounds
      # and the lifter below.
-@@ -5500,6 +6540,11 @@ def main() -> None:
+@@ -5500,6 +6669,11 @@ def main() -> None:
  
      lifter = PPULifter(prefix=args.symbol_prefix, weak_emit=args.weak)
      lifter.header_name = args.header_name
@@ -70458,7 +70688,63 @@ index a657ba61..cf145ab6 100644
      # A single-module executable keeps r2 (TOC) constant, so an `ld r2, N(r1)` TOC
      # restore can be lowered to this literal instead of a stack read (the recomp has
      # no glink stub writing the save slot, so the stack read returns garbage -> r2
-@@ -5618,6 +6663,8 @@ def main() -> None:
+@@ -5561,12 +6735,45 @@ def main() -> None:
+     # themselves contain branches to other mid-function addresses.
+     total_mid = 0
+     max_passes = 25
++    mid_pool = None
++    lift_many = None
++    if args.jobs > 1:
++        import multiprocessing as mp
++        mid_pool = mp.Pool(processes=args.jobs, initializer=_worker_init,
++                           initargs=(seg_blobs, big_endian, lifter.name_map, lifter.prefix,
++                                     lifter.hle_stub_nids, lifter.function_entries,
++                                     lifter.code_lo, lifter.code_hi, lifter.jump_tables,
++                                     getattr(lifter, "toc_base", 0), lifter.insn_patches))
++        def lift_many(spans, lift_here):
++            # A worker decodes the span from its segment's bytes; a span not
++            # inside one segment (junk targets below or between segments)
++            # is lifted here from the full instruction stream, as serially.
++            def in_seg(a, b):
++                return any(va <= a and b <= va + len(d) for va, d in seg_blobs)
++            pooled = [i for i, (a, b) in enumerate(spans) if in_seg(a, b)]
++            got = _lift_many_on(mid_pool, lifter, [spans[i] for i in pooled], args.jobs) if pooled else []
++            out = [None] * len(spans)
++            for i, f in zip(pooled, got):
++                out[i] = f
++            for i, f in enumerate(out):
++                if f is None:
++                    out[i] = lift_here(*spans[i])
++            return out
+     for pass_num in range(1, max_passes + 1):
+-        n = lifter.generate_mid_function_entries(all_insns)
++        try:
++            n = lifter.generate_mid_function_entries(all_insns, lift_many)
++        except BaseException:
++            if mid_pool:
++                mid_pool.terminate()
++                mid_pool.join()
++            raise
+         if n == 0:
+             break
+         total_mid += n
+         print(f"  Mid-function pass {pass_num}: generated {n} tail-entry wrappers ({total_mid} total)")
++    if mid_pool:
++        mid_pool.close()
++        mid_pool.join()
+     if total_mid:
+         print(f"  Generated {total_mid} mid-function tail-entry wrappers total")
+ 
+@@ -5600,7 +6807,7 @@ def main() -> None:
+         print("Writing C source (split into chunks)...", flush=True)
+         paths = lifter.write_source_files(args.output, base=base,
+                                           max_lines=args.chunk_lines,
+-                                          chunks=args.chunks)
++                                          chunks=args.chunks, jobs=args.jobs)
+         print(f"{'Wrote' if hdr_new else 'Unchanged'} {header_path}")
+         print(f"Wrote {len(paths)} source chunks: "
+               f"{os.path.basename(paths[0])} .. {os.path.basename(paths[-1])}")
+@@ -5618,6 +6825,8 @@ def main() -> None:
              print(f"  removed stale {os.path.basename(stale)}")
      print(f"  {len(lifter.functions)} functions lifted")
      print(f"  {len(lifter.call_targets)} unique call targets")
