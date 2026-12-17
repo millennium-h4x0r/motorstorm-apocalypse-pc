@@ -79,6 +79,24 @@ sudo apt install git build-essential cmake ninja-build clang python3 python3-ven
     zlib1g-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev
 ```
 
+On Arch, CachyOS or Manjaro (`vulkan-headers` is separate from the driver's
+Vulkan loader there):
+
+```sh
+sudo pacman -S --needed git base-devel cmake ninja clang python pkgconf sdl2 \
+    vulkan-headers vulkan-icd-loader glslang spirv-tools libpng freetype2 ffmpeg
+```
+
+On Fedora:
+
+```sh
+sudo dnf install git gcc-c++ make cmake ninja-build clang python3 \
+    pkgconf-pkg-config SDL2-devel vulkan-headers vulkan-loader-devel \
+    glslang glslang-devel spirv-tools libpng-devel freetype-devel zlib-devel \
+    libavcodec-free-devel libavformat-free-devel libavutil-free-devel \
+    libswresample-free-devel
+```
+
 GCC 13 and clang 18 are what the port is built with; the lifted PPU code is
 compiled with clang (`clang++` must be on `PATH`), the rest with the system
 compiler. FFmpeg is loaded at run time for the intro videos.
@@ -95,7 +113,8 @@ controller, the keyboard or the mouse (`bin/`, built from
 
 1. asks for an install folder (the build, saves and settings live there, so
    an update of the download keeps them);
-2. checks the packages listed above and offers to `apt install` the missing ones;
+2. checks the packages listed above (the Vulkan headers by compiling against
+   them) and offers to install the missing ones with apt, pacman or dnf;
 3. asks for your dump (the folder holding `PS3_GAME`) and your decrypted
    `EBOOT.elf`, and checks its hash;
 4. checks for the firmware installed in RPCS3;

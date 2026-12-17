@@ -51,7 +51,7 @@ namespace {
 std::string env(const char* k, const char* def = "") { const char* v = getenv(k); return v && *v ? v : def; }
 struct Game {
     std::string name, slug, title_id, region, sha, psarc, version, script, fonts, theme;
-    std::string apt, cmds, pcs, prev_dir;
+    std::string apt, pac, dnf, cmds, pcs, hdrs, prev_dir;
     int need_gb = 25;
 } G;
 
@@ -494,11 +494,25 @@ void page_folder()
 struct Tool { std::string name; bool ok; };
 std::vector<Tool> g_tools; bool g_tools_checked = false; long long g_mem_gb = 0;
 std::shared_ptr<Proc> g_apt;
+/* The player's package manager: its install command, the packages under its names. */
+struct PkgMgr { const char* distro; const char* show; const char* run; std::string pkgs; };
+PkgMgr pkg_mgr()
+{
+    if (on_path("pacman"))  return { "Arch, CachyOS and Manjaro", "sudo pacman -S --needed ", "pkexec pacman -S --needed --noconfirm ", G.pac };
+    if (on_path("dnf"))     return { "Fedora", "sudo dnf install ", "pkexec dnf install -y ", G.dnf };
+    if (on_path("apt-get")) return { "Ubuntu, Debian and Pop!_OS", "sudo apt install ", "pkexec apt-get install -y ", G.apt };
+    return { nullptr, "sudo apt install ", nullptr, G.apt };
+}
 void check_tools()
 {
     g_tools.clear();
     for (const auto& c : words(G.cmds)) g_tools.push_back({ c, on_path(c) });
     for (const auto& m : words(G.pcs)) g_tools.push_back({ m + " (development files)", run_quiet("pkg-config --exists " + sh_quote(m)) == 0 });
+    /* Headers by compiling an #include: Arch's vulkan-icd-loader has vulkan.pc
+       without the headers (vulkan-headers), so pkg-config is not enough. */
+    const char* cc = on_path("clang") ? "clang" : on_path("cc") ? "cc" : on_path("gcc") ? "gcc" : nullptr;
+    if (cc) for (const auto& h : words(G.hdrs))
+        g_tools.push_back({ h + " (headers)", run_quiet("printf '#include <%s>\\n' " + sh_quote(h) + " | " + cc + " -E -x c - >/dev/null 2>&1") == 0 });
     const bool venv = run_quiet("/usr/bin/python3 -c 'import ensurepip, venv'") == 0 || run_quiet("python3 -c 'import ensurepip, venv'") == 0;
     g_tools.push_back({ "python3 venv", venv });
     long kb = 0; if (FILE* f = fopen("/proc/meminfo", "r")) { char l[256]; while (fgets(l, sizeof l, f)) if (sscanf(l, "MemTotal: %ld", &kb) == 1) break; fclose(f); }
@@ -521,11 +535,13 @@ void page_tools()
         ImGui::Dummy(ImVec2(0, 2));
         check_row(M_OK, "Everything is installed", std::to_string(g_tools.size()) + " checks");
     } else {
-        dim("These are missing. On Ubuntu, Debian and Pop!_OS one command installs all of them:");
+        const PkgMgr pm = pkg_mgr();
+        dim(pm.distro ? (std::string("These are missing. On ") + pm.distro + " one command installs all of them:").c_str()
+                      : "These are missing. On Ubuntu and Debian this command installs them (other systems name them alike):");
         ImGui::Dummy(ImVec2(0, 2));
         for (const auto& m : miss) check_row(M_BAD, m.c_str());
         ImGui::Dummy(ImVec2(0, 2));
-        code_box("apt", "sudo apt install " + G.apt);
+        code_box("apt", pm.show + pm.pkgs);
     }
     if (g_mem_gb && g_mem_gb < 15) {
         char b[160]; snprintf(b, sizeof b, "%lld GB of memory", g_mem_gb);
@@ -537,19 +553,20 @@ void page_tools()
         std::string tail; int n = 0;
         for (auto it = g_apt->lines.rbegin(); it != g_apt->lines.rend() && n < 6; ++it, ++n) tail = *it + (tail.empty() ? "" : "\n") + tail;
         if (installing) check_row(M_BUSY, "Installing...", "");
-        else check_row(g_apt->code == 0 ? M_OK : M_BAD, g_apt->code == 0 ? "apt finished" : "apt did not finish");
+        else check_row(g_apt->code == 0 ? M_OK : M_BAD, g_apt->code == 0 ? "The install finished" : "The install did not finish");
         if (!tail.empty()) code_box("aptlog", tail);
     }
     ImGui::Dummy(ImVec2(0, fs * 0.6f));
     if (miss.empty()) {
         if (primary("NEXT") || g_auto) go(P_GAME);
     } else {
-        const bool can = on_path("apt-get") && on_path("pkexec") && !installing;
+        const PkgMgr pm = pkg_mgr();
+        const bool can = pm.run && on_path("pkexec") && !installing;
         if (primary(installing ? "INSTALLING..." : "INSTALL THEM", can))
-            g_apt = spawn("pkexec apt-get install -y " + G.apt);
+            g_apt = spawn(pm.run + pm.pkgs);
         ImGui::SameLine();
         if (secondary("CHECK AGAIN")) check_tools();
-        if (!on_path("pkexec") || !on_path("apt-get"))
+        if (!on_path("pkexec") || !pm.run)
             dim("Install them with your system's package manager, then press CHECK AGAIN.");
     }
 }
@@ -963,7 +980,7 @@ int main(int, char**)
 {
     G.name = env("GAME_NAME", "MotorStorm"); G.slug = env("SLUG"); G.title_id = env("TITLE_ID"); G.region = env("REGION");
     G.sha = env("EBOOT_SHA"); G.psarc = env("PSARC"); G.version = env("VERSION", "dev"); G.script = env("SETUP_SCRIPT");
-    G.fonts = env("SETUP_FONTS"); G.theme = env("SETUP_THEME", "apocalypse"); G.apt = env("APT_PKGS"); G.cmds = env("NEED_CMDS");
+    G.fonts = env("SETUP_FONTS"); G.theme = env("SETUP_THEME", "apocalypse"); G.apt = env("APT_PKGS"); G.pac = env("PAC_PKGS"); G.dnf = env("DNF_PKGS"); G.cmds = env("NEED_CMDS"); G.hdrs = env("NEED_HDR");
     G.pcs = env("NEED_PC"); G.prev_dir = env("SETUP_PREV_DIR"); G.need_gb = atoi(env("NEED_GB", "25").c_str());
     const bool had = !G.prev_dir.empty() && is_dir(G.prev_dir + "/disc/PS3_GAME");
     g_update = had && is_file(G.prev_dir + "/.installed-version");

@@ -41,7 +41,18 @@ APT_PKGS="git build-essential cmake ninja-build clang python3 python3-venv pkg-c
 libsdl2-dev libvulkan-dev glslang-dev glslang-tools libpng-dev libfreetype-dev \
 zlib1g-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev"
 NEED_CMDS="git cmake ninja clang++ c++ pkg-config glslangValidator sha256sum"
-NEED_PC="sdl2 vulkan libpng freetype2 zlib libavcodec libavformat libavutil libswresample"
+# Headers checked by compiling an #include: on Arch (CachyOS, Manjaro) the GPU
+# driver's vulkan-icd-loader brings vulkan.pc without the headers, so
+# pkg-config alone says yes while the build fails.
+NEED_HDR="vulkan/vulkan.h"
+# zlib is left out of the Arch list: libpng brings it, or CachyOS's zlib-ng-compat.
+PAC_PKGS="git base-devel cmake ninja clang python pkgconf sdl2 vulkan-headers \
+vulkan-icd-loader glslang spirv-tools libpng freetype2 ffmpeg"
+DNF_PKGS="git gcc-c++ make cmake ninja-build clang python3 pkgconf-pkg-config SDL2-devel \
+vulkan-headers vulkan-loader-devel glslang glslang-devel spirv-tools libpng-devel \
+freetype-devel zlib-devel libavcodec-free-devel libavformat-free-devel \
+libavutil-free-devel libswresample-free-devel"
+NEED_PC="sdl2 libpng freetype2 zlib libavcodec libavformat libavutil libswresample"
 THEME=apocalypse                    # the set-up window's colours, as the game's menu
 # ------------------------------------------------------------------------------
 
@@ -117,7 +128,7 @@ fi
 GUI="$PKG/bin/$SLUG-setup"
 if [ -z "$YES" ] && [ -z "${NO_GUI:-}" ] && ! in_place && [ -x "$GUI" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     prev=""; [ -n "$DIR" ] && [ -d "$DIR/disc/PS3_GAME" ] && prev="$DIR"
-    export GAME_NAME SLUG TITLE_ID REGION EBOOT_SHA PSARC NEED_GB APT_PKGS NEED_CMDS NEED_PC VERSION
+    export GAME_NAME SLUG TITLE_ID REGION EBOOT_SHA PSARC NEED_GB APT_PKGS PAC_PKGS DNF_PKGS NEED_CMDS NEED_PC NEED_HDR VERSION
     SETUP_SCRIPT="$SELF" SETUP_FONTS="$PKG/work/port/assets/fonts" SETUP_THEME="$THEME" SETUP_PREV_DIR="$prev" \
         "$GUI"
     rc=$?
@@ -198,18 +209,32 @@ missing() {
     local m="" c
     for c in $NEED_CMDS; do command -v "$c" >/dev/null || m="$m $c"; done
     for c in $NEED_PC; do pkg-config --exists "$c" 2>/dev/null || m="$m $c(dev)"; done
+    local cc; cc="$(command -v clang || command -v cc || command -v gcc)"
+    if [ -n "$cc" ]; then
+        for c in $NEED_HDR; do
+            printf '#include <%s>\n' "$c" | "$cc" -E -x c - >/dev/null 2>&1 || m="$m $c"
+        done
+    fi
     /usr/bin/python3 -c 'import ensurepip, venv' 2>/dev/null || python3 -c 'import ensurepip, venv' 2>/dev/null || m="$m python3-venv"
     printf '%s' "$m"
 }
 miss="$(missing)"
 if [ -n "$miss" ]; then
     warn "Missing:$miss"
-    if command -v apt-get >/dev/null && [ -z "$YES" ]; then
-        say "On Ubuntu, Debian or Pop!_OS they come with:"
-        say "  sudo apt install $APT_PKGS"
-        if ask_yes "Install them now (asks for your password)?"; then
+    if command -v pacman >/dev/null; then pm="sudo pacman -S --needed"; pkgs="$PAC_PKGS"; distro="Arch, CachyOS or Manjaro"
+    elif command -v dnf >/dev/null;  then pm="sudo dnf install";         pkgs="$DNF_PKGS"; distro="Fedora"
+    elif command -v apt-get >/dev/null; then pm="sudo apt install";      pkgs="$APT_PKGS"; distro="Ubuntu, Debian or Pop!_OS"
+    else pm=""; pkgs="$APT_PKGS"; fi
+    if [ -n "$pm" ]; then
+        say "On $distro they come with:"
+        say "  $pm $pkgs"
+        if [ -z "$YES" ] && ask_yes "Install them now (asks for your password)?"; then
             # shellcheck disable=SC2086
-            sudo apt-get install -y $APT_PKGS || warn "apt did not finish."
+            case "$pm" in
+                *pacman*) sudo pacman -S --needed --noconfirm $pkgs ;;
+                *dnf*)    sudo dnf install -y $pkgs ;;
+                *)        sudo apt-get install -y $pkgs ;;
+            esac || warn "The package manager did not finish."
         fi
     else
         say "Install these packages (Ubuntu/Debian names, see README.md for others):"
