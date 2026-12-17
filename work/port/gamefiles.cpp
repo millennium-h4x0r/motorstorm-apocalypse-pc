@@ -14,7 +14,17 @@ namespace fs = std::filesystem;
 
 namespace gamefiles {
 
-const char* const k_eboot_sha256 = "387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff";
+/* The disc's EBOOT.BIN decrypted, and the same one re-signed for older firmware:
+ * one byte apart, the SDK version in sys_process_param (0x00350001, 0x00340001). */
+static const char* const k_eboot_sha256[] = {
+    "5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1",
+    "387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff",
+};
+bool eboot_sha_ok(const std::string& sha)
+{
+    for (const char* k : k_eboot_sha256) if (sha == k) return true;
+    return false;
+}
 const unsigned long long k_eboot_size = 21318304ull;
 const char* const k_title_id = "BCES00484";
 /* USRDIR/ms3.psarc of that disc. */
@@ -415,7 +425,7 @@ Report check(const std::string& path, const Where& where)
         } else {
             const long long size = size_of(r.eboot);
             const std::string sha = sha256_file(r.eboot);
-            if (sha == k_eboot_sha256) {
+            if (eboot_sha_ok(sha)) {
                 r.items.push_back(item("eboot", name, FOUND, "BCES-00484 version 01.00, decrypted"));
             } else if (sha.empty()) {
                 r.items.push_back(item("eboot", name, WRONG, "EBOOT.elf cannot be read",

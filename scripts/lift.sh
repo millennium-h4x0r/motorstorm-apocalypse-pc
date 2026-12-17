@@ -10,12 +10,14 @@ DIR="${PS3RECOMP_DIR:-$ROOT/ps3recomp}"
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 ELF="${1:-$ROOT/disc/PS3_GAME/USRDIR/EBOOT.elf}"
 # The addresses in this port are those of BCES-00484 (Europe) version 01.00.
-EXPECT=387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff
+# Two decrypted files of it exist, the same but for the SDK version in
+# sys_process_param: the disc's EBOOT.BIN, and one re-signed for older firmware.
+EXPECT="5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1 387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff"
 
 [ -f "$ELF" ] || { echo "no decrypted executable at $ELF (see README: Dump and decrypt)" >&2; exit 1; }
 [ -d "$DIR/tools" ] || { echo "no toolkit at $DIR -- run scripts/setup.sh" >&2; exit 1; }
 got=$(sha256sum "$ELF" | cut -c1-64)
-if [ "$got" != "$EXPECT" ]; then
+if [[ " $EXPECT " != *" $got "* ]]; then
     echo "warning: $ELF is not the BCES-00484 01.00 executable this port was made for" >&2
     echo "         (sha256 $got); the lift may build but the port will not run it" >&2
 fi

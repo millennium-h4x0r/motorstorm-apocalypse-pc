@@ -15,7 +15,7 @@
 namespace gamefiles {
 
 /* The executable the port is lifted from (scripts/lift.sh, docs/REQUIRED_FILES.md). */
-extern const char* const k_eboot_sha256;
+bool eboot_sha_ok(const std::string& sha);   /* a decrypted BCES-00484 01.00 EBOOT */
 extern const unsigned long long k_eboot_size;
 extern const char* const k_title_id;        /* "BCES00484" */
 

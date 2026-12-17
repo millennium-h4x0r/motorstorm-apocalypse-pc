@@ -138,9 +138,13 @@ Install RPCS3 (Flatpak or native), then *File → Install Firmware* and pick
 Binaries*, select `EBOOT.BIN`. Keep the result as `EBOOT.elf`. It must be:
 
 ```
-sha256 387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff
+sha256 5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1
 size   21318304 bytes
 ```
+
+A file with sha256 `387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff`
+(the same size) works too: the same executable re-signed for older firmware,
+with another SDK version number (one byte) and the same code.
 
 ```sh
 sha256sum EBOOT.elf

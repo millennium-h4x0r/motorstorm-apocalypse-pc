@@ -598,7 +598,7 @@ void game_tick()
     if (c.hashing && c.hashing->state == 2) {
         std::string h; { std::lock_guard<std::mutex> lk(c.hashing->m); h = c.hashing->out.substr(0, 64); }
         c.elf_tried.push_back(c.hashing_file);
-        if (h == G.sha) { c.elf = c.hashing_file; c.elf_ok = true; c.queue.clear(); }
+        if (h.size() == 64 && G.sha.find(h) != std::string::npos) {   /* EBOOT_SHA: one or more, spaces between */ c.elf = c.hashing_file; c.elf_ok = true; c.queue.clear(); }
         else c.elf_wrong = c.hashing_file;
         c.hashing.reset();
     }

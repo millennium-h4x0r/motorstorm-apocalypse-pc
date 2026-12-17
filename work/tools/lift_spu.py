@@ -61,7 +61,10 @@ WORK = os.path.dirname(HERE)
 
 # The executable this port was made for. With it, the image counts below are
 # exact; with another one the script still runs but only requires one of each.
-EXPECT_SHA256 = "387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff"
+EXPECT_SHA256 = (
+    "5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1",  # the disc's EBOOT.BIN
+    "387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff",  # re-signed; only the SDK version differs
+)
 EXPECT_COUNTS = {"wws_pm": 1, "jobmod": 49, "task": 8, "ms_dsp": 17}
 
 PM_LSA = 0xA00
@@ -633,7 +636,7 @@ def main():
     py = sys.executable
     spu = os.path.abspath(args.spu_dir)
     eb = Eboot(args.eboot)
-    exact = hashlib.sha256(eb.d).hexdigest() == EXPECT_SHA256
+    exact = hashlib.sha256(eb.d).hexdigest() in EXPECT_SHA256
     if not exact:
         print("[lift_spu] warning: not the BCES-00484 01.00 EBOOT; image counts are not checked exactly")
 

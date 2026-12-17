@@ -59,6 +59,9 @@ int main(int argc, char** argv)
     put(d + "/million", std::string(1000000, 'a'));
     CHECK(sha256_file(d + "/million") == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
     CHECK(sha256_file(d + "/nope").empty());
+    CHECK(eboot_sha_ok("5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1"));   /* retail disc */
+    CHECK(eboot_sha_ok("387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff"));   /* re-signed */
+    CHECK(!eboot_sha_ok("") && !eboot_sha_ok(sha256_file(d + "/abc")));
 
     /* a path as typed */
     const std::string real_home = getenv("HOME") ? getenv("HOME") : "";
@@ -189,7 +192,7 @@ int main(int argc, char** argv)
     /* the real one, when given */
     if (argc > 1) {
         setenv("HOME", real_home.c_str(), 1);
-        CHECK(sha256_file(argv[1]) == k_eboot_sha256);
+        CHECK(eboot_sha_ok(sha256_file(argv[1])));
         r = check(argv[1], where_from_env());
         for (const Item& i : r.items)
             printf("  %-8s %d  %s\n", i.id.c_str(), (int)i.state, i.detail.c_str());

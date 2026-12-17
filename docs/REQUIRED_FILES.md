@@ -24,9 +24,13 @@ disc in place. The toolkit's `unfself.py` cannot do it: it only unwraps debug
 The result must be:
 
 ```
-sha256 387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff  EBOOT.elf
+sha256 5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1  EBOOT.elf
 size   21318304 bytes
 ```
+
+A file with sha256 `387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff`
+(the same size) works too: the same executable re-signed for older firmware,
+with another SDK version number (one byte) and the same code.
 
 `scripts/lift.sh` checks this and warns if it does not match.
 

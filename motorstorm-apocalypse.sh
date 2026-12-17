@@ -29,7 +29,10 @@ GAME_NAME="MotorStorm Apocalypse"
 SLUG=motorstorm-apocalypse-pc
 TITLE_ID=BCES00484
 REGION="BCES-00484 (Europe), version 01.00"
-EBOOT_SHA=387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff
+# The decrypted executables the port takes: the disc's own EBOOT.BIN, and the
+# same one re-signed for older firmware. They differ in one byte, the SDK
+# version in sys_process_param (0x00350001, 0x00340001); the code is the same.
+EBOOT_SHA="5a04b01c6c8a52176a827822a8b9f6b857888bf3dc7b0930a31db307672476e1 387c9fb795e1709bd2cf1a1145c0548a0fc911a295aa860a27b41441a15418ff"
 PSARC=ms3.psarc                     # the game's one big archive in USRDIR
 BIN_REL=work/port/build-vk/MotorStormRecomp
 PLAY_REL=work/play.sh
@@ -63,6 +66,10 @@ ask_yes() {   # <question> -> 0 for yes (Enter = yes)
     case "$a" in [nN]*) return 1 ;; *) return 0 ;; esac
 }
 sha_of() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
+elf_ok() {   # <file>: one of EBOOT_SHA
+    local h; h="$(sha_of "$1")"
+    [ -n "$h" ] && case " $EBOOT_SHA " in *" $h "*) true ;; *) false ;; esac
+}
 pick_dir() {  # <prompt> <default> -> path on stdout (dialog when there is a desktop)
     local p=""
     if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; then
@@ -218,7 +225,7 @@ head1 "3/5 Your game"
 U="$DIR/disc/PS3_GAME/USRDIR"
 game_ok() {
     [ -f "$DIR/disc/PS3_GAME/PARAM.SFO" ] && [ -s "$U/$PSARC" ] && [ -f "$U/EBOOT.elf" ] \
-        && [ "$(sha_of "$U/EBOOT.elf")" = "$EBOOT_SHA" ]
+        && elf_ok "$U/EBOOT.elf"
 }
 if game_ok; then
     say "Game files in place: $DIR/disc"
@@ -244,15 +251,15 @@ else
     ELF=""
     for c in "${EBOOT_ELF:-}" "$SRC/USRDIR/EBOOT.elf" "$SRC/USRDIR/EBOOT.ELF" "$SRC/EBOOT.elf" \
              "$(dirname "$SRC")/EBOOT.elf" "$(dirname "$(dirname "$SRC")")/EBOOT.elf" "$U/EBOOT.elf"; do
-        [ -n "$c" ] && [ -f "$c" ] && [ "$(sha_of "$c")" = "$EBOOT_SHA" ] && { ELF="$c"; break; }
+        [ -n "$c" ] && [ -f "$c" ] && elf_ok "$c" && { ELF="$c"; break; }
     done
     while [ -z "$ELF" ]; do
         [ -n "${EBOOT_ELF:-}" ] && die "EBOOT_ELF=$EBOOT_ELF is not the $REGION executable."
         say "No decrypted EBOOT.elf of this version found next to the dump."
         c="$(pick_file "Your decrypted EBOOT.elf" "$SRC/USRDIR")"
         [ -n "$c" ] || die "No EBOOT.elf chosen. Decrypt EBOOT.BIN with RPCS3 first."
-        if [ "$(sha_of "$c")" = "$EBOOT_SHA" ]; then ELF="$c"
-        else warn "$c is not the decrypted $REGION executable (sha256 $(sha_of "$c")). It must be $EBOOT_SHA."; fi
+        if elf_ok "$c"; then ELF="$c"
+        else warn "$c is not the decrypted $REGION executable (sha256 $(sha_of "$c")). It must be ${EBOOT_SHA%% *}."; fi
     done
     say "Executable: $ELF (checked)"
     # Link the dump (nothing big is copied), copy the executable.
